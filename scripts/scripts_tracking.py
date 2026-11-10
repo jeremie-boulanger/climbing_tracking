@@ -194,7 +194,53 @@ def yolo_tracking(video_file, tracking_yolo, out_image_name=None, heatmap_image_
         pickle.dump({'list_detection': list_detection, 'tracking_person':tracking_person}, handle)
 
     return list_detection, tracking_person, heatmap_acc
-  
+
+def fix_left_right_swaps(list_pose, idx_pairs=((15,16), (27,28)),  # hands, feet
+                         frames_gap_max=10, ratio_th=0.6, streak_th=2):
+    """Fix MediaPipe left/right label flips using temporal continuity.
+
+    For each left/right landmark pair, compare the cost of keeping the
+    labels vs swapping them, against a linear extrapolation from the
+    last two valid frames. Swap only if the swapped assignment is much
+    better (ratio < ratio_th) for `streak_th` consecutive frames —
+    hysteresis avoids oscillation on genuine crossings."""
+    t = np.array([l['timestamp'] for l in list_pose])
+    for L, R in idx_pairs:
+        state = None   # (posL, posR, t, posL_prev, posR_prev)
+        for k, entry in enumerate(list_pose):
+            pL = np.array([entry['pose'][L]['x'], entry['pose'][L]['y']])
+            pR = np.array([entry['pose'][R]['x'], entry['pose'][R]['y']])
+            if state is None:
+                state = {'pL': pL, 'pR': pR, 't': t[k], 'dL': None, 'dR': None, 'streak': 0}
+                continue
+            gap = t[k] - state['t']
+            if gap > frames_gap_max * 20:   # long occlusion: reset memory
+                state = {'pL': pL, 'pR': pR, 't': t[k], 'dL': None, 'dR': None, 'streak': 0}
+                continue
+            # linear extrapolation of where each hand *should* be
+            dL = state['dL'] if state['dL'] is not None else np.zeros(2)
+            dR = state['dR'] if state['dR'] is not None else np.zeros(2)
+            eL, eR = state['pL'] + dL, state['pR'] + dR
+            cost_keep = np.sum((pL - eL)**2) + np.sum((pR - eR)**2)
+            cost_swap = np.sum((pR - eL)**2) + np.sum((pL - eR)**2)
+            if cost_swap < ratio_th * cost_keep and cost_keep > 1e-6:
+                state['streak'] += 1
+                if state['streak'] >= streak_th:
+                    # actually swap the whole landmark records
+                    entry['pose'][L], entry['pose'][R] = entry['pose'][R], entry['pose'][L]
+                    pL, pR = pR, pL
+                    state['streak'] = 0
+            else:
+                state['streak'] = 0
+            # update velocity estimate
+            dt = max(gap, 1e-3)
+            new_dL, new_dR = (pL - state['pL'])/dt*20, (pR - state['pR'])/dt*20
+            state['dL'] = 0.5*state['dL'] + 0.5*new_dL if state['dL'] is not None else new_dL
+            state['dR'] = 0.5*state['dR'] + 0.5*new_dR if state['dR'] is not None else new_dR
+            state.update({'pL': pL, 'pR': pR, 't': t[k]})
+    return list_pose
+
+
 def mediapipe_tracking(video_file, tracking_yolo, tracking_initial):
     with open(tracking_yolo,'rb') as o:
         track_yolo = pickle.load(o)
@@ -266,6 +312,7 @@ def mediapipe_tracking(video_file, tracking_yolo, tracking_initial):
         # several climber tracks (fragments when the climber leaves the
         # camera view) may interleave: sort by time before saving
         list_pose.sort(key=lambda e: e['timestamp'])
+        list_pose = fix_left_right_swaps(list_pose)
         os.makedirs(os.path.dirname(tracking_initial), exist_ok=True)
         with open(tracking_initial, 'wb') as handle:
             pickle.dump(list_pose, handle)

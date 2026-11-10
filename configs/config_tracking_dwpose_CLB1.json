@@ -2,7 +2,7 @@
     "session": [
         {
             "title": "CL_B1E1",
-            "video": "./data/videos/CL_B1E1_h265_2.mp4",
+            "video": "./data/videos/CL_B1E1.mp4",
             "tracking_dwpose": "./data/tracking_dwpose/CL_B1E1_pose.pickle",
             "tracking_pickle": "./data/tracking_dwpose/CL_B1E1_tracking.pickle",
             "tracking_xlsx": "./data/tracking_dwpose/CL_B1E1_tracking.xlsx",
@@ -15,7 +15,7 @@
         },
         {
             "title": "CL_B1E3",
-            "video": "./data/videos/CL_B1E3_h265_2.mp4",
+            "video": "./data/videos/CL_B1E3.mp4",
             "tracking_dwpose": "./data/tracking_dwpose/CL_B1E3_pose.pickle",
             "tracking_pickle": "./data/tracking_dwpose/CL_B1E3_tracking.pickle",
             "tracking_xlsx": "./data/tracking_dwpose/CL_B1E3_tracking.xlsx",
@@ -28,7 +28,7 @@
         },
         {
             "title": "CL_B1E4",
-            "video": "./data/videos/CL_B1E4_h265_2.mp4",
+            "video": "./data/videos/CL_B1E4.mp4",
             "tracking_dwpose": "./data/tracking_dwpose/CL_B1E4_pose.pickle",
             "tracking_pickle": "./data/tracking_dwpose/CL_B1E4_tracking.pickle",
             "tracking_xlsx": "./data/tracking_dwpose/CL_B1E4_tracking.xlsx",

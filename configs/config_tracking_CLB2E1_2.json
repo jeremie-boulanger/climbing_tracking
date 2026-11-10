@@ -2,7 +2,7 @@
     "session": [
         {
             "title": "CL_B1E1",
-            "video": "./data/videos/CL_B1E1_h265_2.mp4",
+            "video": "./data/videos/CL_B1E1.mp4",
             "tracking_yolo": "./data/tracking/CL_B1E1_tracking_yolo.pickle",
             "image_tracking": "./data/tracking/CL_B1E1_tracking.png",
             "tracking_mediapipe": "./data/tracking/CL_B1E1_tracking_mediapipe.pickle",
@@ -17,7 +17,7 @@
         },
         {
             "title": "CL_B1E3",
-            "video": "./data/videos/CL_B1E3_h265_2.mp4",
+            "video": "./data/videos/CL_B1E3.mp4",
             "tracking_yolo": "./data/tracking/CL_B1E3_tracking_yolo.pickle",
             "image_tracking": "./data/tracking/CL_B1E3_tracking.png",
             "tracking_mediapipe": "./data/tracking/CL_B1E3_tracking_mediapipe.pickle",
@@ -32,7 +32,7 @@
         },
         {
             "title": "CL_B1E4",
-            "video": "./data/videos/CL_B1E4_h265_2.mp4",
+            "video": "./data/videos/CL_B1E4.mp4",
             "tracking_yolo": "./data/tracking/CL_B1E4_tracking_yolo.pickle",
             "image_tracking": "./data/tracking/CL_B1E4_tracking.png",
             "tracking_mediapipe": "./data/tracking/CL_B1E4_tracking_mediapipe.pickle",

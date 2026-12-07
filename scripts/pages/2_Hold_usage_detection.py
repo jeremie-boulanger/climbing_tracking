@@ -4,6 +4,7 @@ import streamlit as st
 import json
 import os
 from scripts_train import *
+from scripts_tracking import session_json_uploader, SCRIPTS_DIR
 
 
 # Title of your app
@@ -58,12 +59,15 @@ with col_train:
     })
 
     # File uploader
-    uploaded_file_train = st.file_uploader("Upload a JSON file for the training fields", type=["json"])
+    data_train, err_train = session_json_uploader(
+        st, key="json_train", save_path=os.path.join(SCRIPTS_DIR, "last_train.json"),
+        label="Upload a JSON file for the training fields")
+    if err_train:
+        st.error(err_train)
 
-
-    if uploaded_file_train:
+    if data_train is not None:
         try:
-            data = json.load(uploaded_file_train)
+            data = data_train
             st.session_state.sessions_train = data.get("sessions", st.session_state.sessions_train)
             st.session_state.dataset_train = data.get("dataset", st.session_state.dataset_train)
             st.session_state.dataset_train2 = data.get("dataset", st.session_state.dataset_train2)
@@ -163,11 +167,15 @@ with col_test:
     })
 
     # File uploader
-    uploaded_file_test = st.file_uploader("Upload a JSON file for the inference fields", type=["json"])
+    data_test, err_test = session_json_uploader(
+        st, key="json_test", save_path=os.path.join(SCRIPTS_DIR, "last_inference.json"),
+        label="Upload a JSON file for the inference fields")
+    if err_test:
+        st.error(err_test)
 
-    if uploaded_file_test:
+    if data_test is not None:
         try:
-            data = json.load(uploaded_file_test)
+            data = data_test
             st.session_state.sessions_test = data.get("sessions", st.session_state.sessions_test)
             st.session_state.dataset_test = data.get("dataset", st.session_state.dataset_test)
             st.session_state.network_in = data.get("network", st.session_state.network_in)

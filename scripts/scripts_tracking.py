@@ -2,6 +2,7 @@ import numpy as np
 import cv2
 import matplotlib.pyplot as plt
 import pickle
+import json
 import torch
 import sys
 import re
@@ -18,32 +19,86 @@ from mediapipe.tasks.python import BaseOptions
 from mediapipe.tasks.python.vision import PoseLandmarker, PoseLandmarkerOptions
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 YOLO_MODEL = os.path.join(PROJECT_ROOT, "models", "yolov8x-pose.pt")
 
-def rank_climber_tracks(list_detection, min_frames=100):
+# last uploaded session JSON, persisted so it survives app reloads and
+# tab switches (st.file_uploader does not keep its content across runs).
+# Saved next to the scripts (not an absolute path) so the repo stays
+# portable across users/machines.
+LAST_CONFIG_PATH = os.path.join(SCRIPTS_DIR, "last_session.json")
+
+
+def session_json_uploader(st, key="session_json_upload", save_path=None,
+                          label="Upload session JSON"):
+    """JSON uploader with persistence.
+
+    When a JSON is uploaded, a copy is saved to `save_path` (default:
+    last_session.json next to the scripts). On reload / tab switch (uploader empty),
+    the saved file is pre-loaded automatically. Returns (data, error):
+    data is the parsed dict or None."""
+    save_path = save_path or LAST_CONFIG_PATH
+    uploaded = st.file_uploader(label, type=["json"], key=key)
+    if uploaded is not None:
+        try:
+            data = json.load(uploaded)
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            with open(save_path, "w") as f:
+                json.dump(data, f, indent=2)
+            return data, None
+        except Exception as e:
+            return None, f"JSON error: {e}"
+    if os.path.isfile(save_path):
+        try:
+            with open(save_path) as f:
+                data = json.load(f)
+            st.caption(f"📄 Pre-loaded last config: `{save_path}` "
+                       "(upload a new JSON to replace it)")
+            return data, None
+        except Exception:
+            pass
+    return None, None
+
+def rank_climber_tracks(list_detection, min_frames=100, min_height_ratio=0.15):
     """Rank the person tracks by the highest point reached on the wall
     (smallest box-top y, best first).
 
     Returns (ranked_ids, stats). Tracks shorter than min_frames frames
     are ignored. The climber can leave the camera view and be
     re-detected later under a NEW track id, so every long-enough track
-    is kept and ranked, not just the best one."""
+    is kept and ranked, not just the best one.
+
+    Tracks whose median box height is below min_height_ratio * frame
+    height are dropped: YOLO often locks a false "person" on a banner /
+    logo pinned to the top edge of the frame (small square box, top_y
+    ~ 0-8 px), which would otherwise win the "highest" ranking."""
     tracks = {}
+    max_bottom = 1.0
     for l in list_detection:
         for j, idx in enumerate(l['id']):
             b = l['boxes'][j]
-            t = tracks.setdefault(idx, {'n': 0, 'top_y': np.inf})
+            max_bottom = max(max_bottom, float(b[3]))
+            t = tracks.setdefault(idx, {'n': 0, 'top_y': np.inf, 'hs': []})
             t['n'] += 1
+            t['hs'].append(float(b[3] - b[1]))
             if b[1] < t['top_y']:
                 t['top_y'] = b[1]     # smallest y = highest point
-    cand = [(i, t) for i, t in tracks.items() if t['n'] >= min_frames]
+    min_h = min_height_ratio * max_bottom       # ~frame height estimate
+    cand = [(i, t) for i, t in tracks.items()
+            if t['n'] >= min_frames
+            and np.median(t['hs']) >= min_h]
+    if not cand:
+        # fallback: never leave the user with zero candidates
+        cand = [(i, t) for i, t in tracks.items() if t['n'] >= min_frames]
     cand.sort(key=lambda it: it[1]['top_y'])      # highest first
     ranked = [i for i, t in cand]
     stats = {i: {'frames': t['n'],
-                 'top_y': round(float(t['top_y']))} for i, t in cand}
+                 'top_y': round(float(t['top_y'])),
+                 'med_h': round(float(np.median(t['hs'])))}
+             for i, t in cand}
     return ranked, stats
 
-def yolo_tracking(video_file, tracking_yolo, out_image_name=None, heatmap_image_name=None, model_name='yolov8l.pt', title=None, display=True, stream=True):
+def yolo_tracking(video_file, tracking_yolo, out_image_name=None, heatmap_image_name=None, model_name='yolov26m.pt', title=None, display=True, stream=True):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     cap = cv2.VideoCapture(video_file)
     if not cap.isOpened():
@@ -196,48 +251,86 @@ def yolo_tracking(video_file, tracking_yolo, out_image_name=None, heatmap_image_
     return list_detection, tracking_person, heatmap_acc
 
 def fix_left_right_swaps(list_pose, idx_pairs=((15,16), (27,28)),  # hands, feet
-                         frames_gap_max=10, ratio_th=0.6, streak_th=2):
-    """Fix MediaPipe left/right label flips using temporal continuity.
+                         frames_gap_max=10, switch_penalty=2500.0,
+                         min_sep=30.0):
+    """Fix MediaPipe left/right label flips with a global temporal
+    assignment (2-state Viterbi per L/R group).
 
-    For each left/right landmark pair, compare the cost of keeping the
-    labels vs swapping them, against a linear extrapolation from the
-    last two valid frames. Swap only if the swapped assignment is much
-    better (ratio < ratio_th) for `streak_th` consecutive frames —
-    hysteresis avoids oscillation on genuine crossings."""
+    Pose models (MediaPipe, DWPose, Sapiens) run frame-by-frame and can
+    swap the L/R labels of a limb when the limbs cross or occlude each
+    other; the flip then persists for many frames. Since list_pose is
+    complete before this runs, we solve the assignment globally instead
+    of frame-by-frame: for each L/R group (hands L=[15,17,19,21] /
+    R=[16,18,20,22], feet L=[27,29,31] / R=[28,30,32]) we run a Viterbi
+    over two states per frame — "keep labels" vs "swap labels" — with
+    emission cost = squared jump of the two group centroids relative to
+    the previous frame's assigned centroids, plus `switch_penalty` when
+    the state changes. A model label flip makes both centroids jump; the
+    swapped state removes both jumps, so Viterbi corrects sustained
+    flips, while genuine limb crossings (smooth centroid motion) never
+    switch. Segments separated by a gap > frames_gap_max*20 ms (long
+    occlusion) are solved independently. The whole landmark group is
+    swapped, not just the anchor pair."""
+    GROUPS = {15: [15, 17, 19, 21], 16: [16, 18, 20, 22],
+              27: [27, 29, 31], 28: [28, 30, 32]}
     t = np.array([l['timestamp'] for l in list_pose])
+    n = len(list_pose)
     for L, R in idx_pairs:
-        state = None   # (posL, posR, t, posL_prev, posR_prev)
-        for k, entry in enumerate(list_pose):
-            pL = np.array([entry['pose'][L]['x'], entry['pose'][L]['y']])
-            pR = np.array([entry['pose'][R]['x'], entry['pose'][R]['y']])
-            if state is None:
-                state = {'pL': pL, 'pR': pR, 't': t[k], 'dL': None, 'dR': None, 'streak': 0}
+        gL, gR = GROUPS.get(L, [L]), GROUPS.get(R, [R])
+        obsL = np.array([[[e['pose'][i]['x'], e['pose'][i]['y']] for i in gL]
+                          for e in list_pose]).mean(axis=1)   # (n, 2)
+        obsR = np.array([[[e['pose'][i]['x'], e['pose'][i]['y']] for i in gR]
+                          for e in list_pose]).mean(axis=1)
+        # assigned centroids: state 0 = keep, state 1 = swap
+        A = np.stack([np.stack([obsL, obsR], axis=1),      # (n, 2 sides, 2 xy)
+                      np.stack([obsR, obsL], axis=1)], axis=1)  # (n, 2 states, 2 sides, 2)
+        state = np.zeros(n, dtype=int)
+        seg = [0] + [k for k in range(1, n)
+                     if t[k] - t[k-1] > frames_gap_max * 20] + [n]
+        for a, b in zip(seg[:-1], seg[1:]):
+            if b - a < 2:
                 continue
-            gap = t[k] - state['t']
-            if gap > frames_gap_max * 20:   # long occlusion: reset memory
-                state = {'pL': pL, 'pR': pR, 't': t[k], 'dL': None, 'dR': None, 'streak': 0}
-                continue
-            # linear extrapolation of where each hand *should* be
-            dL = state['dL'] if state['dL'] is not None else np.zeros(2)
-            dR = state['dR'] if state['dR'] is not None else np.zeros(2)
-            eL, eR = state['pL'] + dL, state['pR'] + dR
-            cost_keep = np.sum((pL - eL)**2) + np.sum((pR - eR)**2)
-            cost_swap = np.sum((pR - eL)**2) + np.sum((pL - eR)**2)
-            if cost_swap < ratio_th * cost_keep and cost_keep > 1e-6:
-                state['streak'] += 1
-                if state['streak'] >= streak_th:
-                    # actually swap the whole landmark records
-                    entry['pose'][L], entry['pose'][R] = entry['pose'][R], entry['pose'][L]
-                    pL, pR = pR, pL
-                    state['streak'] = 0
-            else:
-                state['streak'] = 0
-            # update velocity estimate
-            dt = max(gap, 1e-3)
-            new_dL, new_dR = (pL - state['pL'])/dt*20, (pR - state['pR'])/dt*20
-            state['dL'] = 0.5*state['dL'] + 0.5*new_dL if state['dL'] is not None else new_dL
-            state['dR'] = 0.5*state['dR'] + 0.5*new_dR if state['dR'] is not None else new_dR
-            state.update({'pL': pL, 'pR': pR, 't': t[k]})
+            dp = np.zeros(2)
+            bp = np.zeros((b - a, 2), dtype=int)
+            for k in range(a + 1, b):
+                cost = np.full(2, np.inf)
+                # ambiguous frame (sides collapsed): no jump cost either way
+                if np.linalg.norm(obsL[k] - obsR[k]) < min_sep:
+                    jump = np.zeros(2)
+                    for s in (0, 1):
+                        for sp in (0, 1):
+                            c = dp[sp] + (0.0 if s == sp else switch_penalty)
+                            if c < cost[s]:
+                                cost[s] = c
+                                bp[k - a, s] = sp
+                    dp = cost
+                    continue
+                for s in (0, 1):
+                    dL = A[k, s, 0] - A[k-1, :, 0]   # (2 prev states, 2 xy)
+                    dR = A[k, s, 1] - A[k-1, :, 1]
+                    # a label flip = the two centroids exchange places
+                    # (anti-correlated jumps); a genuine fast move = both
+                    # move together (correlated jumps, cheap)
+                    exch = np.sum((dL - dR)**2, axis=1)          # per prev state
+                    cm = np.sum((dL + dR)**2, axis=1) * 0.05
+                    jump = exch + cm
+                    for sp in (0, 1):
+                        c = dp[sp] + jump[sp] + (0.0 if s == sp else switch_penalty)
+                        if c < cost[s]:
+                            cost[s] = c
+                            bp[k - a, s] = sp
+                dp = cost
+            # backtrack
+            s = int(np.argmin(dp))
+            for k in range(b - 1, a, -1):
+                state[k] = s
+                s = bp[k - a, s]
+            state[a] = s
+        for k in range(n):
+            if state[k] == 1:
+                for i, j in zip(gL, gR):
+                    list_pose[k]['pose'][i], list_pose[k]['pose'][j] = \
+                        list_pose[k]['pose'][j], list_pose[k]['pose'][i]
     return list_pose
 
 
@@ -254,7 +347,7 @@ def mediapipe_tracking(video_file, tracking_yolo, tracking_initial):
 
     options = PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=MODEL_PATH),
-        running_mode=vision.RunningMode.IMAGE,
+        running_mode=vision.RunningMode.VIDEO,   # temporal tracking: no dropouts, stabler L/R
         min_pose_detection_confidence=0.7,
         min_pose_presence_confidence=0.7,
         min_tracking_confidence=0.9
@@ -291,7 +384,10 @@ def mediapipe_tracking(video_file, tracking_yolo, tracking_initial):
                     break
 
                 mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=image_crop)
-                result = landmarker.detect(mp_image)
+                # VIDEO mode requires detect_for_video with a monotonically
+                # increasing timestamp (ms)
+                result = landmarker.detect_for_video(
+                    mp_image, int(round(t_idx / fps * 1000)))
                 if not result.pose_landmarks:
                     #t_idx += 1
                     continue
@@ -439,17 +535,30 @@ def write_on_video(video_file, video_out, tracking_file):
 
     # Start ffmpeg subprocess
     proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
+    # Align the overlay on the timestamps, not on the frame index: the pose
+    # series may start after t=0 (track appears late) or have gaps, and the
+    # video must not be truncated at len(list_pos) frames.
+    times = np.asarray(list_pos.get("Time (s)", np.arange(len(list_pos["LFx (pix)"])) / fps))
+    dt = float(np.median(np.diff(times))) if len(times) > 1 else 1.0 / fps
+    j = 0                      # index into the pose series
+    n_pos = len(list_pos["LFx (pix)"])
+    i = 0
     while(True):
         ret, frame = cap.read()
-        if not ret or i>=len(list_pos["LFx (pix)"]):
+        if not ret:
             break
-        cv2.circle(frame,(int(list_pos["LFx (pix)"][i]),int(list_pos["LFy (pix)"][i])), int(15*list_pos["LF visib"][i]), (255,255,0), -1)
-        cv2.circle(frame,(int(list_pos["RFx (pix)"][i]),int(list_pos["RFy (pix)"][i])), int(15*list_pos["RF visib"][i]), (0,255,0), -1)
-        cv2.circle(frame,(int(list_pos["LHx (pix)"][i]),int(list_pos["LHy (pix)"][i])), int(15*list_pos["LH visib"][i]), (0,0,255), -1)
-        cv2.circle(frame,(int(list_pos["RHx (pix)"][i]),int(list_pos["RHy (pix)"][i])), int(15*list_pos["RH visib"][i]), (255,0,255), -1)
-        cv2.circle(frame,(int(list_pos["Hx (pix)"][i]) ,int(list_pos["Hy (pix)"][i])) , int(15*list_pos["H visib"][i]) , (0,255,255), -1)
-        for j in range(i):
-            cv2.circle(frame,(int(list_pos["Hx (pix)"][j]),int(list_pos["Hy (pix)"][j])), 3, (0,255,255), -1)            
+        t_frame = i / fps
+        # advance j so that times[j] is the closest entry to t_frame
+        while j + 1 < n_pos and abs(times[j + 1] - t_frame) <= abs(times[j] - t_frame):
+            j += 1
+        if abs(times[j] - t_frame) <= dt / 2 + 1e-6:
+            cv2.circle(frame,(int(list_pos["LFx (pix)"][j]),int(list_pos["LFy (pix)"][j])), int(15*list_pos["LF visib"][j]), (255,255,0), -1)
+            cv2.circle(frame,(int(list_pos["RFx (pix)"][j]),int(list_pos["RFy (pix)"][j])), int(15*list_pos["RF visib"][j]), (0,255,0), -1)
+            cv2.circle(frame,(int(list_pos["LHx (pix)"][j]),int(list_pos["LHy (pix)"][j])), int(15*list_pos["LH visib"][j]), (0,0,255), -1)
+            cv2.circle(frame,(int(list_pos["RHx (pix)"][j]),int(list_pos["RHy (pix)"][j])), int(15*list_pos["RH visib"][j]), (255,0,255), -1)
+            cv2.circle(frame,(int(list_pos["Hx (pix)"][j]) ,int(list_pos["Hy (pix)"][j])) , int(15*list_pos["H visib"][j]) , (0,255,255), -1)
+            for k in range(j):
+                cv2.circle(frame,(int(list_pos["Hx (pix)"][k]),int(list_pos["Hy (pix)"][k])), 3, (0,255,255), -1)
         proc.stdin.write(frame.tobytes())
         i += 1
     cap.release()

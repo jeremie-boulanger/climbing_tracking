@@ -297,12 +297,32 @@ def build_aligned_masks(sessions, mask_out, radius_min=18, radius_max=40,
     return info
 
 
-def get_features(list_pos, tp, mask_holds, dx, dy):
-    """Features per (limb, hold): [dist_m, vx, vy, speed, |acc|, visib].
-    All in consistent units (meters, m/s); z-scored by the network."""
+def _window_stats(x, half):
+    """(min, mean) over a centered window of half-width `half` frames."""
+    n = len(x)
+    if half < 1 or n == 0:
+        return x.copy(), x.copy()
+    w = 2 * half + 1
+    pad = np.concatenate((np.full(half, x[0]), x, np.full(half, x[-1])))
+    c = np.concatenate(([0.0], np.cumsum(pad)))
+    mean = (c[w:] - c[:-w]) / w
+    sw = np.lib.stride_tricks.sliding_window_view(pad, w)
+    mn = sw.min(axis=1)
+    return mn[:n], mean[:n]
+
+
+def get_features(list_pos, tp, mask_holds, dx, dy, window_s=0.2):
+    """Features per (limb, hold), all in consistent units (m, m/s):
+    [dist_m, vx, vy, speed, |acc|, visib,
+     dist_wmin, dist_wmean, speed_wmean, acc_wmean]
+    where *_w* are stats over a centered temporal window of +-window_s
+    (a contact is a *sustained* proximity, not an instantaneous one).
+    Z-scored by the network. Column 0 must stay dist_m (used as the
+    distance gate in post-processing)."""
     time = list_pos['time']
     n = time.shape[0]
     dt = np.median(np.diff(time))
+    half = max(1, int(round(window_s / dt)))
 
     p = list_pos[tp]                       # pixels
     p_m = p.copy()
@@ -317,14 +337,23 @@ def get_features(list_pos, tp, mask_holds, dx, dy):
     acc = np.concatenate((acc[0:1, :], acc))
     acc_mag = np.linalg.norm(acc, axis=1, keepdims=True)
 
+    _, speed_wmean = _window_stats(speed[:, 0], half)
+    _, acc_wmean = _window_stats(acc_mag[:, 0], half)
+    speed_wmean = speed_wmean[:, np.newaxis]
+    acc_wmean = acc_wmean[:, np.newaxis]
+
     feat = {}
     for l in mask_holds:
         img = mask_holds[l]
         iy = np.clip(p[:, 1].astype(int), 0, img.shape[0] - 1)
         ix = np.clip(p[:, 0].astype(int), 0, img.shape[1] - 1)
         dist_m = img[iy, ix][:, np.newaxis] * float(np.asarray(dx).ravel()[0])
+        dist_wmin, dist_wmean = _window_stats(dist_m[:, 0], half)
         feat[l] = np.concatenate((dist_m, velo, speed, acc_mag,
-                                  visib[:, np.newaxis]), axis=1)
+                                  visib[:, np.newaxis],
+                                  dist_wmin[:, np.newaxis],
+                                  dist_wmean[:, np.newaxis],
+                                  speed_wmean, acc_wmean), axis=1)
     return feat
 
 

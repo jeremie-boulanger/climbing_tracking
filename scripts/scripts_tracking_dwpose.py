@@ -4,6 +4,33 @@ import numpy as np
 import cv2
 import streamlit as st
 
+
+def _preload_nvidia_libs():
+    """Preload the pip-installed NVIDIA CUDA/cuDNN shared libraries
+    (site-packages/nvidia/*/lib) into the process, so that onnxruntime's
+    CUDAExecutionProvider can load without LD_LIBRARY_PATH being set.
+    Must run before `import onnxruntime`. No-op when the libs are already
+    visible system-wide or absent (CPU fallback)."""
+    try:
+        import ctypes
+        import glob
+        import site
+        roots = site.getsitepackages() + [site.getusersitepackages()]
+        libs = []
+        for sp in roots:
+            libs += glob.glob(os.path.join(sp, "nvidia", "*", "lib",
+                                           "lib*.so*"))
+        for p in sorted(libs):
+            try:
+                ctypes.CDLL(p, mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
+_preload_nvidia_libs()
+
 # ---------------------------------------------------------------------------
 # DWPose single-pass tracking (ONNX).
 #
@@ -318,3 +345,81 @@ def dwpose_tracking(video_file, tracking_initial, max_persons=3,
                  f"{len(tracks)} person tracks total).")
         st.write(f"Pose pickle saved at {tracking_initial}")
     return list_pose, climber_ids, tracks
+
+
+def dwpose_pose_tracking(video_file, tracking_yolo, tracking_initial):
+    """DWPose pose on the existing YOLO person boxes — drop-in replacement
+    for mediapipe_tracking(): same arguments, same output pickle format
+    (MediaPipe-compatible list_pose), so extract_tracking works unchanged.
+
+    Unlike MediaPipe, DWPose returns all 133 keypoints with a per-keypoint
+    confidence on every frame where the box is tracked, so list_pose has no
+    holes: occluded/low-confidence keypoints are down-weighted by the
+    visibility-weighted filtering in extract_tracking instead of being
+    linearly interpolated over a gap.
+
+    Runs on GPU when onnxruntime has a CUDAExecutionProvider (the pip
+    nvidia-* CUDA/cuDNN libs are preloaded at import, see
+    _preload_nvidia_libs)."""
+    from scripts_tracking import fix_left_right_swaps
+
+    with open(tracking_yolo, 'rb') as o:
+        track_yolo = pickle.load(o)
+    list_detection = track_yolo['list_detection']
+    list_tracking_person = track_yolo['tracking_person']
+
+    dwpose = DWPose().load()
+    try:
+        import onnxruntime as ort
+        cuda = ('CUDAExecutionProvider' in ort.get_available_providers()
+                and 'CUDAExecutionProvider' in dwpose.pose.get_providers())
+        dev = 'GPU (CUDA)' if cuda else 'CPU'
+    except Exception:
+        dev = 'CPU'
+    st.write(f"DWPose device: {dev}")
+
+    list_pose = []
+    cap = cv2.VideoCapture(video_file)
+    if not cap.isOpened():
+        st.write("Error opening video stream or file")
+        raise TypeError
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    t_idx = 0
+    bar = st.progress(0., text="DWPose tracking progress")
+    while cap.isOpened():
+        bar.progress(t_idx / max(total_frames, 1),
+                     text="DWPose tracking progress")
+        ret, image = cap.read()
+        if not ret:
+            break
+        if t_idx > len(list_detection) - 1:
+            break
+        for tracking_person in list_tracking_person:
+            if tracking_person in list_detection[t_idx]['id']:
+                i_idx = list_detection[t_idx]['id'].index(tracking_person)
+                b = list_detection[t_idx]['boxes'][i_idx, :]
+                if b[2] - b[0] > 5 and b[3] - b[1] > 5:
+                    kps = dwpose.estimate_pose(image, b)
+                    list_pose.append({
+                        'timestamp': list_detection[t_idx]['timestamp'],
+                        'pose': _wb_to_mediapipe_pose(kps),
+                        'world pose': [],
+                        'size': (width, height)})
+                break
+        t_idx += 1
+    cap.release()
+    bar.empty()
+
+    # several climber tracks (fragments when the climber leaves the
+    # camera view) may interleave: sort by time before saving
+    list_pose.sort(key=lambda e: e['timestamp'])
+    list_pose = fix_left_right_swaps(list_pose)
+    os.makedirs(os.path.dirname(tracking_initial) or ".", exist_ok=True)
+    with open(tracking_initial, 'wb') as handle:
+        pickle.dump(list_pose, handle)
+    st.write(f"DWPose pose saved at {tracking_initial} "
+             f"({len(list_pose)} frames, device {dev})")
+    return

@@ -1,0 +1,176 @@
+{
+  "sessions": [
+    {
+      "position": "./data/tracking/CF_B1E1/CF_B1E1_tracking.pickle",
+      "annotation": "./data/annotation/CF_B1E1.csv",
+      "mask": "./data/holds/aligned/B1_CF/"
+    },
+    {
+      "position": "./data/tracking/CF_B1E2/CF_B1E2_tracking.pickle",
+      "annotation": "./data/annotation/CF_B1E2.csv",
+      "mask": "./data/holds/aligned/B1_CF/"
+    },
+    {
+      "position": "./data/tracking/CL_B1E1/CL_B1E1_tracking.pickle",
+      "annotation": "./data/annotation/CL_B1E1.csv",
+      "mask": "./data/holds/aligned/B1_CL/"
+    },
+    {
+      "position": "./data/tracking/CL_B1E3/CL_B1E3_tracking.pickle",
+      "annotation": "./data/annotation/CL_B1E3.csv",
+      "mask": "./data/holds/aligned/B1_CL/"
+    },
+    {
+      "position": "./data/tracking/CL_B1E4/CL_B1E4_tracking.pickle",
+      "annotation": "./data/annotation/CL_B1E4.csv",
+      "mask": "./data/holds/aligned/B1_CL/"
+    },
+    {
+      "position": "./data/tracking/CL_B2E1/CL_B2E1_tracking.pickle",
+      "annotation": "./data/annotation/CL_B2E1.csv",
+      "mask": "./data/holds/aligned/B2_CL/"
+    },
+    {
+      "position": "./data/tracking/CL_B2E2/CL_B2E2_tracking.pickle",
+      "annotation": "./data/annotation/CL_B2E2.csv",
+      "mask": "./data/holds/aligned/B2_CL/"
+    },
+    {
+      "position": "./data/tracking/CL_B2E3/CL_B2E3_tracking.pickle",
+      "annotation": "./data/annotation/CL_B2E3.csv",
+      "mask": "./data/holds/aligned/B2_CL/"
+    },
+    {
+      "position": "./data/tracking/CL_B2E4/CL_B2E4_tracking.pickle",
+      "annotation": "./data/annotation/CL_B2E4.csv",
+      "mask": "./data/holds/aligned/B2_CL/"
+    },
+    {
+      "position": "./data/tracking/LM_B1E1/LM_B1E1_tracking.pickle",
+      "annotation": "./data/annotation/LM_B1E1.csv",
+      "mask": "./data/holds/aligned/B1_LM/"
+    },
+    {
+      "position": "./data/tracking/LM_B1E2/LM_B1E2_tracking.pickle",
+      "annotation": "./data/annotation/LM_B1E2.csv",
+      "mask": "./data/holds/aligned/B1_LM/"
+    },
+    {
+      "position": "./data/tracking/LM_B2E2/LM_B2E2_tracking.pickle",
+      "annotation": "./data/annotation/LM_B2E2.csv",
+      "mask": "./data/holds/aligned/B2_LM/"
+    },
+    {
+      "position": "./data/tracking/LM_B2E3/LM_B2E3_tracking.pickle",
+      "annotation": "./data/annotation/LM_B2E3.csv",
+      "mask": "./data/holds/aligned/B2_LM/"
+    },
+    {
+      "position": "./data/tracking/LM_B2E4/LM_B2E4_tracking.pickle",
+      "annotation": "./data/annotation/LM_B2E4.csv",
+      "mask": "./data/holds/aligned/B2_LM/"
+    },
+    {
+      "position": "./data/tracking/LT_B1E2/LT_B1E2_tracking.pickle",
+      "annotation": "./data/annotation/LT_B1E2.csv",
+      "mask": "./data/holds/aligned/B1_LT/"
+    },
+    {
+      "position": "./data/tracking/LT_B1E3/LT_B1E3_tracking.pickle",
+      "annotation": "./data/annotation/LT_B1E3.csv",
+      "mask": "./data/holds/aligned/B1_LT/"
+    },
+    {
+      "position": "./data/tracking/LT_B1E4/LT_B1E4_tracking.pickle",
+      "annotation": "./data/annotation/LT_B1E4.csv",
+      "mask": "./data/holds/aligned/B1_LT/"
+    },
+    {
+      "position": "./data/tracking/NP_B1E3/NP_B1E3_tracking.pickle",
+      "annotation": "./data/annotation/NP_B1E3.csv",
+      "mask": "./data/holds/aligned/B1_NP/"
+    },
+    {
+      "position": "./data/tracking/NP_B1E4/NP_B1E4_tracking.pickle",
+      "annotation": "./data/annotation/NP_B1E4.csv",
+      "mask": "./data/holds/aligned/B1_NP/"
+    },
+    {
+      "position": "./data/tracking/NP_B2E4/NP_B2E4_tracking.pickle",
+      "annotation": "./data/annotation/NP_B2E4.csv",
+      "mask": "./data/holds/aligned/B2_NP/"
+    },
+    {
+      "position": "./data/tracking/VG_B1E3/VG_B1E3_tracking.pickle",
+      "annotation": "./data/annotation/VG_B1E3.csv",
+      "mask": "./data/holds/aligned/B1_VG/"
+    },
+    {
+      "position": "./data/tracking/VG_B1E4/VG_B1E4_tracking.pickle",
+      "annotation": "./data/annotation/VG_B1E4.csv",
+      "mask": "./data/holds/aligned/B1_VG/"
+    },
+    {
+      "position": "./data/tracking/CL_B3E2/CL_B3E2_tracking.pickle",
+      "annotation": "./data/annotation/CL_B3E2.csv",
+      "mask": "./data/holds/aligned/B3_CL/"
+    },
+    {
+      "position": "./data/tracking/CL_B3E4/CL_B3E4_tracking.pickle",
+      "annotation": "./data/annotation/CL_B3E4.csv",
+      "mask": "./data/holds/aligned/B3_CL/"
+    },
+    {
+      "position": "./data/tracking/LM_B3E1/LM_B3E1_tracking.pickle",
+      "annotation": "./data/annotation/LM_B3E1.csv",
+      "mask": "./data/holds/aligned/B3_LM/"
+    },
+    {
+      "position": "./data/tracking/LM_B3E2/LM_B3E2_tracking.pickle",
+      "annotation": "./data/annotation/LM_B3E2.csv",
+      "mask": "./data/holds/aligned/B3_LM/"
+    },
+    {
+      "position": "./data/tracking/LM_B3E3/LM_B3E3_tracking.pickle",
+      "annotation": "./data/annotation/LM_B3E3.csv",
+      "mask": "./data/holds/aligned/B3_LM/"
+    },
+    {
+      "position": "./data/tracking/LM_B3E4/LM_B3E4_tracking.pickle",
+      "annotation": "./data/annotation/LM_B3E4.csv",
+      "mask": "./data/holds/aligned/B3_LM/"
+    },
+    {
+      "position": "./data/tracking/LT_B3E1/LT_B3E1_tracking.pickle",
+      "annotation": "./data/annotation/LT_B3E1.csv",
+      "mask": "./data/holds/aligned/B3_LT/"
+    },
+    {
+      "position": "./data/tracking/LT_B3E2/LT_B3E2_tracking.pickle",
+      "annotation": "./data/annotation/LT_B3E2.csv",
+      "mask": "./data/holds/aligned/B3_LT/"
+    },
+    {
+      "position": "./data/tracking/LT_B3E3/LT_B3E3_tracking.pickle",
+      "annotation": "./data/annotation/LT_B3E3.csv",
+      "mask": "./data/holds/aligned/B3_LT/"
+    },
+    {
+      "position": "./data/tracking/NP_B3E2/NP_B3E2_tracking.pickle",
+      "annotation": "./data/annotation/NP_B3E2.csv",
+      "mask": "./data/holds/aligned/B3_NP/"
+    },
+    {
+      "position": "./data/tracking/NP_B3E3/NP_B3E3_tracking.pickle",
+      "annotation": "./data/annotation/NP_B3E3.csv",
+      "mask": "./data/holds/aligned/B3_NP/"
+    },
+    {
+      "position": "./data/tracking/NP_B1E1/NP_B1E1_tracking.pickle",
+      "annotation": "./data/annotation/NP_B1E1.csv",
+      "mask": "./data/holds/aligned/B1_NP/"
+    }
+  ],
+  "dataset": "./data/dataset.pickle",
+  "network": "./data/u_net.pt"
+}

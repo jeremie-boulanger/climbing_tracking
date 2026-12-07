@@ -3,6 +3,7 @@ import json
 import os
 import numpy as np
 from scripts_mask import *
+from scripts_tracking import session_json_uploader, SCRIPTS_DIR
 
 # --------------------------------------------------
 # Page config (must be FIRST!)
@@ -59,11 +60,13 @@ with col_mask:
         ]
     })
     # ---------------- JSON uploader ----------------
-    uploaded_file = st.file_uploader("Upload session JSON", type=["json"])
+    data, json_err = session_json_uploader(
+        st, key="session_json_upload_mask", save_path=os.path.join(SCRIPTS_DIR, "last_mask.json"))
+    if json_err:
+        st.error(json_err)
 
-    if uploaded_file:
+    if data is not None:
         try:
-            data = json.load(uploaded_file)
             sessions = data.get("sessions", [])
 
             if not sessions:

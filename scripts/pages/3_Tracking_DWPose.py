@@ -1,22 +1,20 @@
-# Page Title: Tracking DWPose (single pass)
+# Page Title: Tracking (DWPose)
+# Same UX as 1_Tracking.py, but the pose step uses DWPose (ONNX, GPU when
+# a CUDA provider is available) on the YOLO person boxes instead of
+# MediaPipe. Page 1 (MediaPipe) is unchanged.
 
 import streamlit as st
 import json
 import os
-from scripts_tracking import extract_tracking, extract_median_image, write_on_video
-from scripts_tracking_dwpose import dwpose_tracking
+import pickle
+from scripts_tracking import *
+from scripts_tracking_dwpose import dwpose_pose_tracking
 
 # --------------------------------------------------
 # Page config (must be FIRST!)
 # --------------------------------------------------
 st.set_page_config(layout="wide")
-st.title("Tracking App — DWPose (single pass)")
-
-st.caption("One ONNX pipeline (YOLOX person detection + DWPose wholebody "
-           "pose, 133 keypoints incl. hands and feet) instead of "
-           "YOLO + MediaPipe. Multi-person videos are supported: the "
-           "climber is selected automatically as the person who climbs "
-           "the highest.")
+st.title("Tracking App — DWPose")
 
 # --------------------------------------------------
 # Session State Initialization
@@ -24,169 +22,397 @@ st.caption("One ONNX pipeline (YOLOX person detection + DWPose wholebody "
 defaults = {
     "title": "",
     "video": "",
+    "tracking_yolo": "",
+    "image_tracking": "",
     "tracking_dwpose": "",
     "tracking_pickle": "",
     "tracking_xlsx": "",
     "wall_image": "",
     "video_tracking": "",
+    "list_climbers_tracking": "",
     "pixel_size_x": 0.0,
     "pixel_size_y": 0.0,
-    "freq_cut": 0.1,
+    "freq_cut": 0.5,
+    "delta_t": 1,
+    "option": "Option 1",
 }
 
 for key, value in defaults.items():
     st.session_state.setdefault(key, value)
 
-sessions = []
-selected_session = None
 
-
-def load_session_into_state(s):
-    st.session_state.title = s.get("title", "")
-    st.session_state.video = s.get("video", "")
-    st.session_state.tracking_dwpose = s.get("tracking_dwpose",
-                                             s.get("tracking_mediapipe", ""))
-    st.session_state.tracking_pickle = s.get("tracking_pickle", "")
-    st.session_state.tracking_xlsx = s.get("tracking_xlsx", "")
-    st.session_state.wall_image = s.get("wall image", "")
-    st.session_state.video_tracking = s.get("video_tracking", "")
-    st.session_state.pixel_size_x = s.get("pixel size X (m/p)", 0.0)
-    st.session_state.pixel_size_y = s.get("pixel size Y (m/p)", 0.0)
-    st.session_state.freq_cut = s.get("frequency cut-off", 0.1)
-
-
-def run_session(s, do_wall_image=False, do_video=False):
-    """DWPose tracking + extraction for one session entry of the config.
-    The pixel sizes and cut-off come from the session dict itself — not
-    from widget state."""
-    title = s.get("title", "?")
-    st.write(f"Processing: {title}")
-    dwpose_tracking(s["video"].strip(), s["tracking_dwpose"].strip())
-    extract_tracking(
-        s["tracking_dwpose"].strip(),
-        s["tracking_pickle"].strip(),
-        s["tracking_xlsx"].strip(),
-        s.get("frequency cut-off", 0.1),
-        s.get("pixel size X (m/p)", 0.0),
-        s.get("pixel size Y (m/p)", 0.0),
-    )
-    st.write(f"Extraction complete ({s['tracking_pickle']}) — "
-             f"pixel size {s.get('pixel size X (m/p)')} m/p applied.")
-    if do_wall_image and s.get("wall image", "").strip():
-        extract_median_image(s["video"].strip(), s["wall image"].strip())
-    if do_video and s.get("video_tracking", "").strip():
-        write_on_video(s["video"].strip(), s["video_tracking"].strip(),
-                       s["tracking_pickle"].strip())
-
+def run_full_pipeline(s, do_image, do_video):
+    """YOLO (if not already tracked) -> default climber (highest track)
+    -> DWPose -> extraction, for one session entry of the config.
+    The pixel sizes and cut-off come from the session dict itself."""
+    video = s["video"].strip()
+    ty = s["tracking_yolo"].strip()
+    if not os.path.isfile(ty):
+        yolo_tracking(
+            video, ty,
+            title=s.get("title", ""),
+            out_image_name=s.get("image_tracking", "").strip() or None,
+            model_name=YOLO_MODEL,
+            display=False,
+            stream=True)
+    with open(ty, "rb") as f:
+        data = pickle.load(f)
+    ranked, stats = rank_climber_tracks(data["list_detection"])
+    if not ranked:
+        raise RuntimeError("No person track long enough after YOLO.")
+    top = ranked[0]
+    st.write(f"Default climber: track {top} "
+             f"({stats[top]['frames']} frames, "
+             f"top y={stats[top]['top_y']})")
+    # the DWPose pass follows the ids stored in the yolo pickle
+    with open(ty, "wb") as f:
+        pickle.dump({"list_detection": data["list_detection"],
+                     "tracking_person": [top]}, f,
+                    protocol=pickle.HIGHEST_PROTOCOL)
+    pose_out = s["tracking_dwpose"].strip()
+    if os.path.isfile(pose_out):
+        st.write(f"Skip pose (already exists): {pose_out}")
+    else:
+        dwpose_pose_tracking(video, ty, pose_out)
+    pk_out = s["tracking_pickle"].strip()
+    if os.path.isfile(pk_out):
+        st.write(f"Skip extract (already exists): {pk_out}")
+    else:
+        extract_tracking(
+            pose_out,
+            pk_out,
+            s["tracking_xlsx"].strip(),
+            s.get("frequency cut-off", 0.1),
+            s.get("pixel size X (m/p)", 0.0),
+            s.get("pixel size Y (m/p)", 0.0))
+        st.write(f"Extraction complete: {pk_out} — "
+                 f"pixel size {s.get('pixel size X (m/p)')} m/p applied")
+    wall = s.get("wall image", "").strip()
+    if do_image and wall and not os.path.isfile(wall):
+        extract_median_image(video, wall)
+    vid = s.get("video_tracking", "").strip()
+    if do_video and vid and not os.path.isfile(vid):
+        write_on_video(video, vid, pk_out)
 
 # --------------------------------------------------
-# JSON uploader
+# Columns Layout
 # --------------------------------------------------
-st.header("Sessions")
-example = st.toggle("Show JSON example")
-if example:
-    st.json({
-        "session": [
+col_yolo, col_dwpose, col_video = st.columns(3)
+
+# --------------------------------------------------
+# YOLO COLUMN
+# --------------------------------------------------
+with col_yolo:
+
+    st.header("YOLO tracking: track every person in the video")
+    show_example = st.toggle("Show JSON example")
+
+    if show_example:
+        st.json({
+            "session":[
             {
                 "title": "CL_B1E1",
-                "video": "./data/videos/CL_B1E1_h265_2.mp4",
-                "tracking_dwpose": "./data/tracking_dwpose/CL_B1E1_pose.pickle",
-                "tracking_pickle": "./data/tracking_dwpose/CL_B1E1_tracking.pickle",
-                "tracking_xlsx": "./data/tracking_dwpose/CL_B1E1_tracking.xlsx",
-                "wall image": "./data/tracking_dwpose/CL_B1E1_wall_image.png",
-                "video_tracking": "./data/tracking_dwpose/CL_B1E1_tracking.mp4",
+                "video": "./data/videos/CL_B1E1.mp4",
+                "tracking_yolo": "./data/tracking/CL_B1E1/CL_B1E1_tracking_yolo.pickle",
+                "image_tracking": "./data/tracking/CL_B1E1/CL_B1E1_tracking.png",
+                "tracking_dwpose": "./data/tracking/CL_B1E1/CL_B1E1_dwpose_pose.pickle",
+                "tracking_pickle": "./data/tracking/CL_B1E1/CL_B1E1_tracking_dwpose.pickle",
+                "tracking_xlsx": "./data/tracking/CL_B1E1/CL_B1E1_tracking_dwpose.xlsx",
+                "wall image": "./data/tracking/CL_B1E1/CL_B1E1_wall_image.png",
+                "video_tracking": "./data/tracking/CL_B1E1/CL_B1E1_tracking_dwpose.mp4",
                 "pixel size X (m/p)": 0.00483,
                 "pixel size Y (m/p)": 0.00483,
                 "frequency cut-off": 0.1,
-                "delta t": 0.02
-            }
-        ]
-    })
+                "delta t": 0.02,
+            }]
+        })
 
-uploaded_file = st.file_uploader("Upload session JSON", type=["json"])
-if uploaded_file:
-    try:
-        data = json.load(uploaded_file)
-        sessions = data.get("session", [])
-        if not sessions:
-            st.warning("No session found in the JSON (use the 'session' key).")
-    except Exception as e:
-        st.error(f"JSON error: {e}")
+    # ---------------- JSON uploader (persisted) ----------------
+    data, json_err = session_json_uploader(st)
+    if json_err:
+        st.error(json_err)
+
+    if data is not None:
+        try:
+            sessions = data.get("session", [])
+
+            if not sessions:
+                st.warning("No session found.")
+            else:
+                selected = st.selectbox(
+                    "Choose a session:", [s["title"] for s in sessions]
+                )
+                s = next(x for x in sessions if x["title"] == selected)
+
+                # Update state safely
+                st.session_state.title = s.get("title", "")
+                st.session_state.video = s.get("video", "")
+                st.session_state.tracking_yolo = s.get("tracking_yolo", "")
+                st.session_state.image_tracking = s.get("image_tracking", "")
+                # accept both key spellings in the JSON
+                st.session_state.tracking_dwpose = s.get(
+                    "tracking_dwpose", s.get("tracking_mediapipe", ""))
+                st.session_state.tracking_pickle = s.get("tracking_pickle", "")
+                st.session_state.tracking_xlsx = s.get("tracking_xlsx", "")
+                st.session_state.wall_image = s.get("wall image", "")
+                st.session_state.video_tracking = s.get("video_tracking", "")
+                st.session_state.pixel_size_x = s.get("pixel size X (m/p)", 0.0)
+                st.session_state.pixel_size_y = s.get("pixel size Y (m/p)", 0.0)
+                st.session_state.freq_cut = s.get("frequency cut-off", 0.5)
+                st.session_state.delta_t = s.get("delta t", 1.0)
+
+                st.success("Fields imported successfully.")
+
+                # ---------- FULL PIPELINE (all sessions) ----------
+                st.subheader("Full pipeline on all sessions")
+                c1, c2 = st.columns(2)
+                with c1:
+                    do_image = st.checkbox("Wall image OUT", value=True,
+                                          key="pipeline_wall_image")
+                with c2:
+                    do_video = st.checkbox("Tracking video OUT", value=False,
+                                           key="pipeline_video")
+                submitted_pipeline = st.button(
+                    "Run YOLO + DWPose + extract on all sessions "
+                    "(default = highest climber)")
+                if submitted_pipeline:
+                    with st.spinner("Running full pipeline..."):
+                        for i, s in enumerate(sessions):
+                            title = s.get("title", "?")
+                            st.write(f"Processing: {title}")
+                            try:
+                                run_full_pipeline(s, do_image, do_video)
+                            except Exception as e:
+                                st.error(f"{title}: {e}")
+                        st.success("Full pipeline complete on all sessions.")
+
+
+        except Exception as e:
+            st.error(f"JSON error: {e}")
+    else:
+        for key, value in defaults.items():
+            st.session_state[key] = value
+#
+
+    # ---------------- CLEAR FIELDS ----------------
+    if st.button("Clear All Fields"):
+        for key, value in defaults.items():
+            st.session_state[key] = value
+        st.success("Fields cleared.")
+
+# ---------------- YOLO FORM ----------------
+with col_yolo:
+    placeholder_yolo_user_form = st.empty()
+    with placeholder_yolo_user_form:
+        with st.form("yolo_form"):
+            st.text_input("Title", key="title")
+            st.text_input("Video IN", key="video")
+            st.text_input("YOLO Tracking OUT", key="tracking_yolo")
+            st.text_input("Tracking Image OUT", key="image_tracking")
+            st.text_input("Heatmap Image OUT", key="heatmap_tracking", value="./data/tracking/heatmap.png")
+            submitted_yolo = st.form_submit_button("Run YOLO Tracking")
+
+    if submitted_yolo:
+        with st.spinner("Running YOLO tracking..."):
+            # Vérifier si le pickle existe
+            if not os.path.isfile(st.session_state.tracking_yolo):
+                # Appel de yolo_tracking avec la nouvelle signature
+                detections, people, heatmap_acc = yolo_tracking(
+                    st.session_state.video,
+                    st.session_state.tracking_yolo,
+                    title=st.session_state.title,
+                    out_image_name=st.session_state.image_tracking,
+                    heatmap_image_name=st.session_state.heatmap_tracking,
+                    model_name=YOLO_MODEL,
+                    display=False,
+                    stream=True
+                )
+            else:
+                # Charger les données existantes
+                with open(st.session_state.tracking_yolo, "rb") as f:
+                    data = pickle.load(f)
+                detections = data["list_detection"]
+                if os.path.isfile(st.session_state.heatmap_tracking):
+                    heatmap_acc = cv2.imread(st.session_state.heatmap_tracking, cv2.IMREAD_UNCHANGED)
+                else:
+                    heatmap_acc = None
+
+            st.success("YOLO complete. Select the climber(s) in the "
+                       "DWPose column.")
+
+    # ---------------- Preview YOLO Image & Heatmap ----------------
+    placeholder_yolo_image = st.empty()
+    with placeholder_yolo_image.container():  # garde tout dans col_yolo
+        # Image tracking
+        image_width = 400  # largeur en pixels, ajuste comme tu veux
+
+        # Image tracking
+        if os.path.isfile(st.session_state.image_tracking):
+            img_tracking = cv2.imread(st.session_state.image_tracking)
+            img_tracking_rgb = cv2.cvtColor(img_tracking, cv2.COLOR_BGR2RGB)
+            st.image(
+                img_tracking_rgb,
+                caption=f"Tracking Image: {st.session_state.title}",
+                width = 'stretch'
+            )
+
+        # Heatmap
+        if st.session_state.get("heatmap_tracking") and os.path.isfile(st.session_state.heatmap_tracking):
+            heatmap_img = cv2.imread(st.session_state.heatmap_tracking)
+            heatmap_rgb = cv2.cvtColor(heatmap_img, cv2.COLOR_BGR2RGB)
+            st.image(
+                heatmap_rgb,
+                caption="Accumulated Heatmap",
+                width = 'stretch'
+            )
+
+
 
 # --------------------------------------------------
-# Session selection + run buttons
+# DWPOSE COLUMN
 # --------------------------------------------------
-if sessions:
-    selected = st.selectbox("Choose a session:",
-                            [s.get("title", f"session{i}")
-                             for i, s in enumerate(sessions)])
-    selected_session = next(
-        s for s in sessions if s.get("title", "") == selected)
-    load_session_into_state(selected_session)
+with col_dwpose:
 
-    col_a, col_b = st.columns(2)
-    with col_a:
-        run_one = st.button("Run DWPose tracking + extraction "
-                            "(selected session)")
-    with col_b:
-        run_all = st.button("Run for all sessions")
+    st.header("DWPose Pose Tracking")
 
-    # optional overrides — NOT in a form, so values set from the JSON
-    # actually show up and are used (st.form widgets ignore session_state)
-    with st.expander("Parameters (loaded from the JSON, editable)"):
-        px = st.number_input("Pixel Size X (m/p)",
-                             value=float(st.session_state.pixel_size_x),
-                             key="pixel_size_x", min_value=0.0, step=0.0001,
-                             format="%.5f")
-        py = st.number_input("Pixel Size Y (m/p)",
-                             value=float(st.session_state.pixel_size_y),
-                             key="pixel_size_y", min_value=0.0, step=0.0001,
-                             format="%.5f")
-        fc = st.number_input("Cut-off Frequency",
-                             value=float(st.session_state.freq_cut),
-                             key="freq_cut", min_value=0.001, step=0.01,
-                             format="%.3f")
-        do_wall_image = st.checkbox("Also extract the wall image", True)
-        do_video = st.checkbox("Also write the tracking video", False)
+    # climber candidates from the YOLO pickle, as checkboxes: the top
+    # track is pre-checked; tick extra tracks if the climber leaves the
+    # camera view and comes back re-detected with a new id
+    selected = []
+    ty = st.session_state.tracking_yolo
+    if ty and os.path.isfile(ty):
+        with open(ty, "rb") as f:
+            data = pickle.load(f)
+        ranked, stats = rank_climber_tracks(data["list_detection"])
+        if ranked:
+            st.caption("Climber candidates, best first (highest point "
+                       "reached). The top track is pre-checked; tick "
+                       "more if needed.")
+            for tid in ranked:
+                if st.checkbox(
+                        f"track {tid} — {stats[tid]['frames']} frames, "
+                        f"top y = {stats[tid]['top_y']} px",
+                        value=(tid == ranked[0]),
+                        key=f"climber_{st.session_state.title}_{tid}"):
+                    selected.append(tid)
+        else:
+            st.info("No person track long enough in the YOLO tracking "
+                    "(100 frames minimum). Run the YOLO step again.")
+    else:
+        st.info("Run the YOLO step first — the climber candidates come "
+                "from its pickle.")
+    st.session_state.list_climbers_tracking = ",".join(map(str, selected))
 
-    if run_one and selected_session is not None:
-        s = dict(selected_session)
-        # the editable overrides win over the JSON values
-        s["pixel size X (m/p)"] = st.session_state.pixel_size_x
-        s["pixel size Y (m/p)"] = st.session_state.pixel_size_y
-        s["frequency cut-off"] = st.session_state.freq_cut
-        with st.spinner("DWPose tracking + extraction..."):
-            run_session(s, do_wall_image, do_video)
-        st.success(f"DWPose complete: {selected}")
+    placeholder_dwpose = st.empty()
+    with placeholder_dwpose:
+        with st.form("dwpose_form"):
+            st.text_input("DWPose Tracking OUT", key="tracking_dwpose")
+            submitted_dwpose = st.form_submit_button("Run DWPose")
 
-    if run_all:
-        with st.spinner("DWPose on all sessions..."):
-            for s in sessions:
-                try:
-                    run_session(s, do_wall_image, do_video)
-                except Exception as e:
-                    st.error(f"{s.get('title', '?')}: {e}")
-        st.success("DWPose on all sessions complete.")
+    if submitted_dwpose:
+        if len(st.session_state.list_climbers_tracking)==0:
+            st.warning("No climber selected — tick at least one track above.")
+        if len(st.session_state.list_climbers_tracking)>0: #with placeholders["status_dwpose"]:
+            with st.spinner("Running DWPose tracking..."):
 
-    st.divider()
-    st.subheader("Media")
-    col_img, col_vid = st.columns(2)
-    with col_img:
-        if st.button("Extract wall image (selected session)"):
-            extract_median_image(st.session_state.video,
-                                  st.session_state.wall_image)
-            st.success("Wall image extracted.")
-        if os.path.isfile(st.session_state.wall_image):
-            st.image(st.session_state.wall_image,
-                     caption=f"Climbing wall: {st.session_state.title}",
-                     width="stretch")
-    with col_vid:
-        if st.button("Create tracking video (selected session)"):
-            write_on_video(st.session_state.video,
-                           st.session_state.video_tracking,
-                           st.session_state.tracking_pickle)
-            st.success("Video generated.")
-        if os.path.isfile(st.session_state.video_tracking):
-            st.video(st.session_state.video_tracking)
-else:
-    st.info("Upload a sessions JSON to start (see the example above).")
+                climbers = [int(x) for x in st.session_state.list_climbers_tracking.split(",")]
+
+                # Load previous YOLO tracking
+                with open(st.session_state.tracking_yolo, "rb") as f:
+                    data = pickle.load(f)
+                detections = data["list_detection"]
+
+                prev = data["tracking_person"]
+                if climbers != prev:
+                    with open(st.session_state.tracking_yolo, "wb") as f:
+                        pickle.dump(
+                            {"list_detection": detections, "tracking_person": climbers},
+                            f,
+                            protocol=pickle.HIGHEST_PROTOCOL,
+                        )
+
+                dwpose_pose_tracking(
+                    st.session_state.video,
+                    st.session_state.tracking_yolo,
+                    st.session_state.tracking_dwpose,
+                )
+
+                st.success("DWPose complete.")
+
+    # -------------- EXTRACTION ------------------
+    st.header("Extract Pose & Export")
+    # NOTE: pixel size / cut-off inputs are OUTSIDE the form on purpose —
+    # Streamlit does not update widgets inside a st.form from
+    # session_state, so values loaded from the JSON config were lost
+    # (pixel size fell back to 0 and the (m) columns were wrong).
+    st.number_input("Pixel Size X (m/p)", key="pixel_size_x", min_value=0.0,
+                    step=0.0001, format="%.5f")
+    st.number_input("Pixel Size Y (m/p)", key="pixel_size_y", min_value=0.0,
+                    step=0.0001, format="%.5f")
+    st.number_input("Cut-off Frequency", key="freq_cut", min_value=0.001,
+                    step=0.01, format="%.3f")
+    placeholder_extraction = st.empty()
+    with placeholder_extraction:
+        with st.form("extract_form"):
+            st.text_input("Pickle OUT", key="tracking_pickle")
+            st.text_input("Excel OUT", key="tracking_xlsx")
+            submitted_extract = st.form_submit_button("Extract Tracking")
+
+    if submitted_extract:
+        if 1:#with placeholders["status_extract"]:
+            with st.spinner("Extracting pose data..."):
+                extract_tracking(
+                    st.session_state.tracking_dwpose,
+                    st.session_state.tracking_pickle,
+                    st.session_state.tracking_xlsx,
+                    st.session_state.freq_cut,
+                    st.session_state.pixel_size_x,
+                    st.session_state.pixel_size_y
+                )
+                st.success("Extraction complete.")
+
+# --------------------------------------------------
+# VIDEO COLUMN
+# --------------------------------------------------
+with col_video:
+
+    st.header("Generate Media")
+    placeholder_image_wall_form = st.empty()
+    with placeholder_image_wall_form:
+        with st.form("media_form"):
+            st.text_input("Wall Image OUT", key="wall_image")
+            wall_submit = st.form_submit_button("Extract Wall Image")
+
+            st.text_input("Video OUT", key="video_tracking")
+            video_submit = st.form_submit_button("Create Tracking Video")
+
+    if wall_submit:
+        if 1:#with placeholders["status_wall"]:
+            with st.spinner("Extracting wall image..."):
+                extract_median_image(st.session_state.video, st.session_state.wall_image)
+                st.success("Wall image extracted.")
+
+    placeholder_wall_image = st.empty()
+
+    # Preview YOLO image
+    if os.path.isfile(st.session_state.wall_image):
+        placeholder_wall_image.image(
+            st.session_state.wall_image,
+            caption=f"Climbing wall: {st.session_state.title}",
+            width="stretch",
+        )
+
+    if video_submit:
+        if 1:#with placeholders["status_video"]:
+            with st.spinner("Generating video..."):
+                write_on_video(
+                    st.session_state.video,
+                    st.session_state.video_tracking,
+                    st.session_state.tracking_pickle,
+                )
+                st.success("Video generated.")
+
+    placeholder_video = st.empty()
+    if os.path.isfile(st.session_state.video_tracking):
+#        video_bytes = open(st.session_state.video_tracking, "rb").read()
+        placeholder_video.video(st.session_state.video_tracking)

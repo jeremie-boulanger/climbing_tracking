@@ -65,21 +65,30 @@ def run_full_pipeline(s, do_image, do_video):
         pickle.dump({"list_detection": data["list_detection"],
                      "tracking_person": [top]}, f,
                     protocol=pickle.HIGHEST_PROTOCOL)
-    mediapipe_tracking(video, ty, s["tracking_mediapipe"].strip())
-    extract_tracking(
-        s["tracking_mediapipe"].strip(),
-        s["tracking_pickle"].strip(),
-        s["tracking_xlsx"].strip(),
-        s.get("frequency cut-off", 0.1),
-        s.get("pixel size X (m/p)", 0.0),
-        s.get("pixel size Y (m/p)", 0.0))
-    st.write(f"Extraction complete: {s['tracking_pickle'].strip()} — "
-             f"pixel size {s.get('pixel size X (m/p)')} m/p applied")
-    if do_image and s.get("wall image", "").strip():
-        extract_median_image(video, s["wall image"].strip())
-    if do_video and s.get("video_tracking", "").strip():
-        write_on_video(video, s["video_tracking"].strip(),
-                       s["tracking_pickle"].strip())
+    pose_out = s["tracking_mediapipe"].strip()
+    if os.path.isfile(pose_out):
+        st.write(f"Skip pose (already exists): {pose_out}")
+    else:
+        mediapipe_tracking(video, ty, pose_out)
+    pk_out = s["tracking_pickle"].strip()
+    if os.path.isfile(pk_out):
+        st.write(f"Skip extract (already exists): {pk_out}")
+    else:
+        extract_tracking(
+            pose_out,
+            pk_out,
+            s["tracking_xlsx"].strip(),
+            s.get("frequency cut-off", 0.1),
+            s.get("pixel size X (m/p)", 0.0),
+            s.get("pixel size Y (m/p)", 0.0))
+        st.write(f"Extraction complete: {pk_out} — "
+                 f"pixel size {s.get('pixel size X (m/p)')} m/p applied")
+    wall = s.get("wall image", "").strip()
+    if do_image and wall and not os.path.isfile(wall):
+        extract_median_image(video, wall)
+    vid = s.get("video_tracking", "").strip()
+    if do_video and vid and not os.path.isfile(vid):
+        write_on_video(video, vid, pk_out)
 
 # --------------------------------------------------
 # Columns Layout
@@ -129,12 +138,13 @@ with col_yolo:
             }]
         })
 
-    # ---------------- JSON uploader ----------------
-    uploaded_file = st.file_uploader("Upload session JSON", type=["json"])
+    # ---------------- JSON uploader (persisted) ----------------
+    data, json_err = session_json_uploader(st)
+    if json_err:
+        st.error(json_err)
 
-    if uploaded_file:
+    if data is not None:
         try:
-            data = json.load(uploaded_file)
             sessions = data.get("session", [])
 
             if not sessions:

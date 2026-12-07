@@ -8,3 +8,7 @@ models/mediapipe_models/
 .ipynb_checkpoints/
 __pycache__/
 models/dwpose_models/
+
+# last uploaded configs (auto-saved next to the scripts)
+scripts/last_*.json
+configs/last_*.json

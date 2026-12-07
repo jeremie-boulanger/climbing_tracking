@@ -1,0 +1,76 @@
+{
+  "sessions": [
+    {
+      "position": "./data/tracking/CF_B4E4/CF_B4E4_tracking.pickle",
+      "annotation": "./data/annotation/CF_B4E4.csv",
+      "mask": "./data/holds/aligned/B4_CF/",
+      "prediction": "./data/inference/CF_B4E4.pickle",
+      "plot": "./data/inference/CF_B4E4.png"
+    },
+    {
+      "position": "./data/tracking/CL_B4E1/CL_B4E1_tracking.pickle",
+      "annotation": "./data/annotation/CL_B4E1.csv",
+      "mask": "./data/holds/aligned/B4_CL/",
+      "prediction": "./data/inference/CL_B4E1.pickle",
+      "plot": "./data/inference/CL_B4E1.png"
+    },
+    {
+      "position": "./data/tracking/CL_B4E2/CL_B4E2_tracking.pickle",
+      "annotation": "./data/annotation/CL_B4E2.csv",
+      "mask": "./data/holds/aligned/B4_CL/",
+      "prediction": "./data/inference/CL_B4E2.pickle",
+      "plot": "./data/inference/CL_B4E2.png"
+    },
+    {
+      "position": "./data/tracking/CL_B4E3/CL_B4E3_tracking.pickle",
+      "annotation": "./data/annotation/CL_B4E3.csv",
+      "mask": "./data/holds/aligned/B4_CL/",
+      "prediction": "./data/inference/CL_B4E3.pickle",
+      "plot": "./data/inference/CL_B4E3.png"
+    },
+    {
+      "position": "./data/tracking/LT_B4E1/LT_B4E1_tracking.pickle",
+      "annotation": "./data/annotation/LT_B4E1.csv",
+      "mask": "./data/holds/aligned/B4_LT/",
+      "prediction": "./data/inference/LT_B4E1.pickle",
+      "plot": "./data/inference/LT_B4E1.png"
+    },
+    {
+      "position": "./data/tracking/LT_B4E2/LT_B4E2_tracking.pickle",
+      "annotation": "./data/annotation/LT_B4E2.csv",
+      "mask": "./data/holds/aligned/B4_LT/",
+      "prediction": "./data/inference/LT_B4E2.pickle",
+      "plot": "./data/inference/LT_B4E2.png"
+    },
+    {
+      "position": "./data/tracking/LT_B4E3/LT_B4E3_tracking.pickle",
+      "annotation": "./data/annotation/LT_B4E3.csv",
+      "mask": "./data/holds/aligned/B4_LT/",
+      "prediction": "./data/inference/LT_B4E3.pickle",
+      "plot": "./data/inference/LT_B4E3.png"
+    },
+    {
+      "position": "./data/tracking/LT_B4E4/LT_B4E4_tracking.pickle",
+      "annotation": "./data/annotation/LT_B4E4.csv",
+      "mask": "./data/holds/aligned/B4_LT/",
+      "prediction": "./data/inference/LT_B4E4.pickle",
+      "plot": "./data/inference/LT_B4E4.png"
+    },
+    {
+      "position": "./data/tracking/VG_B4E2/VG_B4E2_tracking.pickle",
+      "annotation": "./data/annotation/VG_B4E2.csv",
+      "mask": "./data/holds/aligned/B4_VG/",
+      "prediction": "./data/inference/VG_B4E2.pickle",
+      "plot": "./data/inference/VG_B4E2.png"
+    },
+    {
+      "position": "./data/tracking/VG_B4E3/VG_B4E3_tracking.pickle",
+      "annotation": "./data/annotation/VG_B4E3.csv",
+      "mask": "./data/holds/aligned/B4_VG/",
+      "prediction": "./data/inference/VG_B4E3.pickle",
+      "plot": "./data/inference/VG_B4E3.png"
+    }
+  ],
+  "dataset": "./data/dataset_test.pickle",
+  "network": "./data/u_net.pt"
+}

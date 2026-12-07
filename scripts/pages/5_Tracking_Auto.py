@@ -5,6 +5,7 @@ import json
 import os
 import pickle
 from scripts_tracking_auto import *
+from scripts_tracking import session_json_uploader
 
 # --------------------------------------------------
 # Page config (must be FIRST!)
@@ -86,12 +87,13 @@ with col_yolo:
     
     submitted_media_all = st.toggle("Generate Media for all sessions")
 
-    # ---------------- JSON uploader ----------------
-    uploaded_file = st.file_uploader("Upload session JSON", type=["json"])
+    # ---------------- JSON uploader (persisted) ----------------
+    data, json_err = session_json_uploader(st)
+    if json_err:
+        st.error(json_err)
 
-    if uploaded_file:
+    if data is not None:
         try:
-            data = json.load(uploaded_file)
             sessions = data.get("session", [])
 
             if not sessions:
